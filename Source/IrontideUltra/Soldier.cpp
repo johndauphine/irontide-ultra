@@ -45,11 +45,11 @@ ASoldier::ASoldier()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
-	const auto Part = [this](const TCHAR* Name, UStaticMesh* Mesh, float Height, const FVector& Scale)
+	const auto Part = [this](const TCHAR* Name, UStaticMesh* Shape, float Height, const FVector& Scale)
 	{
 		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Component->SetupAttachment(GetCapsuleComponent());
-		Component->SetStaticMesh(Mesh);
+		Component->SetStaticMesh(Shape);
 		Component->SetRelativeLocation(FVector(0, 0, Height));
 		Component->SetRelativeScale3D(Scale);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
