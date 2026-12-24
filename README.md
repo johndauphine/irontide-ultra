@@ -3,8 +3,8 @@
 A rebuild of [Irontide](https://github.com/johndauphine/irontide) as a Windows game in Unreal Engine, with models
 prepared in Blender. The browser game stays in its own repository and is not changed by this project.
 
-**Status:** early. The map, the rifle and the first soldiers run in Unreal, but soldiers are still plain shapes and
-there is no sound.
+**Status:** early. The map, the rifle and the first soldiers run in Unreal, but there is
+no sound, and only one type of soldier.
 
 ## First milestone
 
@@ -71,6 +71,24 @@ arms are from ["FPS AK-74m animations"](https://sketchfab.com/3d-models/fps-ak-7
 by Cransh, with arms by DJMaesen (bumstrum). The changes, and the sources of the smaller parts, are listed in the
 [browser game's credits](https://github.com/johndauphine/irontide/blob/main/docs/credits/weapons.md).
 
+## Convert the soldier
+
+```bash
+python Tools/export_soldier.py --source ../irontide
+```
+
+This writes the rifleman with his gun and movement to `Export/Soldiers`. The movement is stored in
+`SourceData/rifleman_motion.json`. To make that file again, run
+`node Tools/bake_soldier.mjs ../irontide rifleman SourceData/rifleman_motion.json`.
+
+The body is ["FSB Operator"](https://sketchfab.com/3d-models/fsb-operator-43a561e941704eefb1ab0614be4f0049) by Mateusz
+Woliński (jeandiz), with parts by ErhanMatur, Bzovius, SrGeneroso, shedmon, Albin and Mayess, and the gloves are by
+Cransh and DJMaesen, all under CC BY 4.0, with changes. The steps come from the
+[100STYLE dataset](https://zenodo.org/records/8127870) by Ian Mason, Sebastian Starke and Taku Komura (CC BY 4.0) and from
+Microsoft's [Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT, Copyright (c) 2020 Microsoft).
+The gun is ["High poly AK-47"](https://opengameart.org/content/high-poly-ak-47) by Lamoot (CC0). The changes are listed in
+the [browser game's credits](https://github.com/johndauphine/irontide/blob/main/docs/credits/enemies.md).
+
 ## Build the Unreal project
 
 Needs Unreal Engine 5.9 and Visual Studio 2022 Build Tools with C++ and the .NET Framework 4.8 SDK. Replace `ENGINE`
@@ -81,7 +99,8 @@ ENGINE\Engine\Build\BatchFiles\Build.bat IrontideUltraEditor Win64 Development -
 ENGINE\Engine\Binaries\Win64\UnrealEditor.exe FULL_PATH\IrontideUltra.uproject -ExecutePythonScript=FULL_PATH\Content\Python\build_level.py
 ```
 
-The second command imports the map from `Export/Level`. Run it once more with `build_weapons.py` for the rifle. Log messages of the game are in the channel `LogIrontide`.
+The second command imports the map from `Export/Level`. Run it again with `build_weapons.py` for the rifle
+and with `build_soldiers.py` for the soldier. Log messages of the game are in the channel `LogIrontide`.
 
 Models, textures, sounds and Unreal files are stored with [Git LFS](https://git-lfs.com). Run `git lfs install` once
 before you clone.

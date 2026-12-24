@@ -5,9 +5,9 @@
 #include "IrontideData.h"
 #include "Soldier.generated.h"
 
-class UStaticMeshComponent;
+class USoldierAnim;
 
-/** A rifleman of the garrison. Simple shapes stand in for the model until the browser game's soldiers are converted. */
+/** A rifleman of the garrison. Content/Python/build_soldiers.py imports its model. */
 UCLASS()
 class ASoldier : public ACharacter
 {
@@ -29,10 +29,15 @@ private:
 	void Decide(const APawn& Target, bool bSees);
 	void Shoot(const APawn& Target);
 
-	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<UStaticMeshComponent> Body;
-	UPROPERTY(VisibleAnywhere)
-	TObjectPtr<UStaticMeshComponent> Head;
+	/** Load the model and its loops. */
+	void Dress();
+	/** Let physics take over the body, pushed along the bullet. */
+	void Fall(const FVector& Push);
+	/** The muzzle of the gun in the hands, for tracers. */
+	FVector MuzzleAt() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoldierAnim> Anim;
 
 	FSoldierStats Stats;
 	float Health = 100;

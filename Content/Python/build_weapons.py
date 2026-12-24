@@ -28,12 +28,12 @@ KINDS = {
 }
 
 
-def import_textures(files: list[Path]) -> dict[str, unreal.Texture2D]:
+def import_textures(files: list[Path], root: str = ROOT) -> dict[str, unreal.Texture2D]:
     """Import the texture maps and give each kind the right settings."""
-    import_files(files, f"{ROOT}/Textures")
+    import_files(files, f"{root}/Textures")
     result = {}
     for file in files:
-        texture = unreal.load_asset(f"{ROOT}/Textures/{file.stem}")
+        texture = unreal.load_asset(f"{root}/Textures/{file.stem}")
         compression, srgb, _ = KINDS[file.stem.rsplit("_", 1)[1]]
         texture.set_editor_property("compression_settings", compression)
         texture.set_editor_property("srgb", srgb)
@@ -42,10 +42,11 @@ def import_textures(files: list[Path]) -> dict[str, unreal.Texture2D]:
     return result
 
 
-def make_material(name: str, stem: str, textures: dict[str, unreal.Texture2D]) -> unreal.Material:
-    """Make one plain material from a colour, a normal and an ORM map."""
-    material = TOOLS.create_asset(name, f"{ROOT}/Materials", unreal.Material, unreal.MaterialFactoryNew())
-    material.set_editor_property("two_sided", stem == "glove")  # The sleeves are open at the end.
+def make_material(name: str, stem: str, textures: dict[str, unreal.Texture2D], root: str = ROOT, two_sided: bool = False, skinned: bool = False) -> unreal.Material:
+    """Make one plain material from a colour, a normal and an ORM map. Skinned meshes also carry shade in their vertex colours."""
+    material = TOOLS.create_asset(name, f"{root}/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    material.set_editor_property("two_sided", two_sided)
+    material.set_editor_property("used_with_skeletal_mesh", skinned)
     samples = {}
     for number, (kind, (_, _, sampler)) in enumerate(KINDS.items()):
         sample = MATERIALS.create_material_expression(material, unreal.MaterialExpressionTextureSample, -500, number * 300)
@@ -60,6 +61,12 @@ def make_material(name: str, stem: str, textures: dict[str, unreal.Texture2D]) -
         ("orm", "B", unreal.MaterialProperty.MP_METALLIC),
     ):
         MATERIALS.connect_material_property(samples[kind], output, target)
+    if skinned:
+        vertex = MATERIALS.create_material_expression(material, unreal.MaterialExpressionVertexColor, -500, -250)
+        product = MATERIALS.create_material_expression(material, unreal.MaterialExpressionMultiply, -200, -100)
+        MATERIALS.connect_material_expressions(samples["color"], "RGB", product, "A")
+        MATERIALS.connect_material_expressions(vertex, "", product, "B")
+        MATERIALS.connect_material_property(product, "", unreal.MaterialProperty.MP_BASE_COLOR)
     MATERIALS.recompile_material(material)
     return material
 
@@ -97,7 +104,8 @@ def main() -> None:
         ASSETS.delete_directory(ROOT)
     textures = import_textures(sorted((SOURCE / "textures").glob("*.png")))
     entries = json.loads((SOURCE / "materials.json").read_text(encoding="utf-8"))
-    materials = {name: make_material(name, entry["textures"], textures) for name, entry in entries.items()}
+    # The sleeves of the arms are open at the end, so their material needs both sides.
+    materials = {name: make_material(name, entry["textures"], textures, two_sided=entry["textures"] == "glove") for name, entry in entries.items()}
     count = import_meshes(SOURCE / "carbine.glb", materials)
     ASSETS.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     LOG.info("Imported %d meshes, %d materials and %d textures", count, len(materials), len(textures))

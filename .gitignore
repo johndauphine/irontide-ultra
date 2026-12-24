@@ -26,6 +26,7 @@ __pycache__/
 node_modules/
 Export/
 
-# The map and the guns, which the scripts in Content/Python make from Export
+# The map the guns and the soldiers, which the scripts in Content/Python make from Export
 Content/Irontide/
 Content/IrontideWeapons/
+Content/IrontideSoldiers/

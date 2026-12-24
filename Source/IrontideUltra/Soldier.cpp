@@ -2,11 +2,11 @@
 
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/GameInstance.h"
-#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IrontideCharacter.h"
@@ -14,12 +14,14 @@
 #include "IrontideUltra.h"
 #include "Kismet/GameplayStatics.h"
 #include "NavigationSystem.h"
-#include "UObject/ConstructorHelpers.h"
+#include "SoldierAnim.h"
 
 namespace
 {
 	constexpr float HalfHeight = 90;
-	/** Heights above the middle of the body, in centimetres. */
+	/** The joint of the head sits this far above the chin, in centimetres. */
+	constexpr float ChinBelowJoint = 3;
+	/** Heights above the middle of the body, in centimetres. The first one is for a soldier without a model. */
 	constexpr float HeadFrom = 58;
 	constexpr float EyeHeight = 70;
 	constexpr float GunHeight = 45;
@@ -34,7 +36,17 @@ namespace
 	constexpr float TargetSpeedError = 0.17f;
 	constexpr float OwnSpeedError = 0.18f;
 	constexpr float CrouchError = 1.12f;
-	constexpr float BodySeconds = 4;
+	constexpr float BodySeconds = 12;
+	const TCHAR* const ModelFolder = TEXT("/Game/IrontideSoldiers/Models");
+	const FName HeadBone(TEXT("Head"));
+	const FName GunBone(TEXT("Gun"));
+	const FName PelvisBone(TEXT("Pelvis"));
+	/** The muzzle relative to the bone of the gun, which points along -Y. From SourceData/rifleman_motion.json. */
+	const FVector GunMuzzle(0, -57.25, 4.5);
+	/** Speed that a bullet gives to a falling body, in cm/s for each point of damage. */
+	constexpr float PushPerDamage = 3;
+	/** Faster than this, a soldier without a target lowers the gun and runs. */
+	constexpr float SprintFrom = 330;
 }
 
 ASoldier::ASoldier()
@@ -49,20 +61,10 @@ ASoldier::ASoldier()
 	GetCharacterMovement()->RotationRate = FRotator(0, 420, 0);
 	bUseControllerRotationYaw = false;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
-	const auto Part = [this](const TCHAR* Name, UStaticMesh* Shape, float Height, const FVector& Scale)
-	{
-		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-		Component->SetupAttachment(GetCapsuleComponent());
-		Component->SetStaticMesh(Shape);
-		Component->SetRelativeLocation(FVector(0, 0, Height));
-		Component->SetRelativeScale3D(Scale);
-		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		return Component;
-	};
-	Body = Part(TEXT("Body"), Cylinder.Object, -16, FVector(0.45f, 0.45f, 1.45f));
-	Head = Part(TEXT("Head"), Sphere.Object, 74, FVector(0.26f));
+	// The model stands on the ground and looks along -Y. The actor's origin is in the middle, and it looks along X.
+	GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -HalfHeight), FRotator(0, 90, 0));
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetMesh()->SetAnimInstanceClass(USoldierAnim::StaticClass());
 }
 
 void ASoldier::BeginPlay()
@@ -70,11 +72,37 @@ void ASoldier::BeginPlay()
 	Super::BeginPlay();
 	Stats = GetGameInstance()->GetSubsystem<UIrontideData>()->Rifleman;
 	Health = Stats.Health;
+	Dress();
+}
+
+void ASoldier::Dress()
+{
+	const FString Path = FString::Printf(TEXT("%s/SK_rifleman.SK_rifleman"), ModelFolder);
+	USkeletalMesh* Model = LoadObject<USkeletalMesh>(nullptr, *Path);
+	if (!Model)
+	{
+		UE_LOG(LogIrontide, Warning, TEXT("%s is missing. Run Content/Python/build_soldiers.py"), *Path);
+		return;
+	}
+	GetMesh()->SetSkeletalMesh(Model);
+	Anim = Cast<USoldierAnim>(GetMesh()->GetAnimInstance());
+	if (Anim)
+	{
+		Anim->LoadLoops(ModelFolder);
+	}
+}
+
+FVector ASoldier::MuzzleAt() const
+{
+	return GetMesh()->DoesSocketExist(GunBone)
+		? GetMesh()->GetSocketTransform(GunBone).TransformPosition(GunMuzzle)
+		: GetActorLocation() + FVector(0, 0, GunHeight) + GetActorForwardVector() * 45;
 }
 
 bool ASoldier::IsHead(const FVector& Point) const
 {
-	return Point.Z > GetActorLocation().Z + HeadFrom;
+	const bool bModel = GetMesh()->DoesSocketExist(HeadBone);
+	return Point.Z > (bModel ? GetMesh()->GetSocketLocation(HeadBone).Z - ChinBelowJoint : GetActorLocation().Z + HeadFrom);
 }
 
 void ASoldier::Tick(float DeltaTime)
@@ -85,6 +113,13 @@ void ASoldier::Tick(float DeltaTime)
 	if (!IsAlive() || !Brain)
 	{
 		return;
+	}
+	if (Anim)
+	{
+		const FVector Local = GetActorRotation().UnrotateVector(GetVelocity());
+		const bool bSprints = Seen <= 0 && Local.X > SprintFrom;
+		const float Pitch = Target && Seen > 0 ? (Target->GetPawnViewLocation() - GetActorLocation() - FVector(0, 0, GunHeight)).Rotation().Pitch : 0;
+		Anim->Drive(FVector2f(Local.X, Local.Y), bSprints, Pitch, DeltaTime);
 	}
 	if (!Target || !Target->IsAlive())
 	{
@@ -199,7 +234,7 @@ void ASoldier::Shoot(const APawn& Target)
 		Player->TakeDamage(Damage, FPointDamageEvent(Damage, Hit, Direction, nullptr), GetController(), this);
 	}
 #if ENABLE_DRAW_DEBUG
-	DrawDebugLine(GetWorld(), Muzzle, bHit ? Hit.ImpactPoint : End, FColor(255, 150, 90), false, 0.05f, 0, 0.8f);
+	DrawDebugLine(GetWorld(), MuzzleAt(), bHit ? Hit.ImpactPoint : End, FColor(255, 150, 90), false, 0.05f, 0, 0.8f);
 #endif
 }
 
@@ -222,10 +257,29 @@ float ASoldier::TakeDamage(float Damage, const FDamageEvent& Event, AController*
 		DetachFromControllerPendingDestroy();
 		GetCharacterMovement()->DisableMovement();
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		// Lay the stand-in on the ground.
-		SetActorRotation(FRotator(90, GetActorRotation().Yaw, 0));
-		AddActorWorldOffset(FVector(0, 0, 30 - HalfHeight));
+		FVector Push = FVector::ZeroVector;
+		if (Event.IsOfType(FPointDamageEvent::ClassID))
+		{
+			Push = static_cast<const FPointDamageEvent&>(Event).ShotDirection * Damage * PushPerDamage;
+		}
 		SetLifeSpan(BodySeconds);
+		Fall(Push);
 	}
 	return Taken;
+}
+
+void ASoldier::Fall(const FVector& Push)
+{
+	if (!GetMesh()->GetPhysicsAsset())
+	{
+		UE_LOG(LogIrontide, Warning, TEXT("The soldier has no physics asset, so the body cannot fall"));
+		SetLifeSpan(0.1f);
+		return;
+	}
+	const FVector Speed = GetVelocity();
+	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));
+	GetMesh()->SetAllBodiesSimulatePhysics(true);
+	GetMesh()->SetSimulatePhysics(true);
+	GetMesh()->SetPhysicsLinearVelocity(Speed + Push);
+	GetMesh()->AddImpulse(Push, PelvisBone, true);
 }
