@@ -316,12 +316,13 @@ def add_light() -> None:
     ambient = spawn(unreal.SkyLight, unreal.Vector(0, 0, 3000), label="SkyLight").light_component
     ambient.set_mobility(unreal.ComponentMobility.MOVABLE)
     ambient.set_editor_property("real_time_capture", True)
+    ambient.set_editor_property("intensity", 2.0)  # Soldiers in the shade must stay visible.
     fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), label="Haze").component
     fog.set_editor_property("fog_density", 0.012)
     effects = spawn(unreal.PostProcessVolume, unreal.Vector(), label="Exposure")
     effects.set_editor_property("unbound", True)
     settings = effects.get_editor_property("settings")
-    for name, value in (("auto_exposure_min_brightness", 0.6), ("auto_exposure_max_brightness", 1.6)):
+    for name, value in (("auto_exposure_min_brightness", 0.6), ("auto_exposure_max_brightness", 1.6), ("local_exposure_shadow_contrast_scale", 0.65)):
         settings.set_editor_property(f"override_{name}", True)
         settings.set_editor_property(name, value)
     effects.set_editor_property("settings", settings)

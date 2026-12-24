@@ -40,6 +40,11 @@ ROOT = Path(__file__).resolve().parent.parent
 TYPES = {"pos": ("<i2", 4), "nor": ("i1", 4), "uv": ("<f4", 2), "col": ("u1", 4), "lay": ("u1", 4)}
 FLAGS = {0: "", 1: "_window", 2: "_twotone"}
 MAP_BATCHES = ("arch", "ground", "decal", "glass")
+# The drawn wall around the low roof of the pump house runs across the top of its stairs. The browser game never noticed,
+# because its separate collision mesh has a gap there. Unreal collides with the drawn wall, so the gap is cut into it.
+STAIR_GAP = ((-27.4, 2.97, -11.1), (-26.8, 4.1, -7.2))
+STAIR_GAP_LAYERS = {"brick", "trim", "concrete"}  # Everything else there belongs to the stairs or the roof.
+WALL_ENDS = {"x": (-27.28, -27.0), "y": (3.0, 3.92)}  # The wall is hollow, so each side of the gap needs an end face.
 GROUND_TILE = 3.2  # Metres that one copy of the asphalt covers, from the ground shader of the browser game.
 
 
@@ -51,6 +56,7 @@ class Level:
         self.batches = {}
         self.materials: dict[str, dict] = {}
         self.bounds: dict[str, dict] = {}  # Filled by write_props.
+        self.gap_closed = False  # Whether the wall at the pump house stairs has its end faces.
         for batch in self.info["batches"]:
             name = batch["name"]
             streams = {k: np.fromfile(work / f"{name}.{k}", t).reshape(-1, n) for k, (t, n) in TYPES.items()}
@@ -111,7 +117,15 @@ class Level:
             chosen = triangles[(key == (layer, under, flag)).all(1)]
             used, compact = np.unique(chosen, return_inverse=True)
             attributes = {"POSITION": position[used], "NORMAL": normal[used], "TEXCOORD_0": uv[used], "COLOR_0": color[used]}
-            result.append({"material": self.material(glb, batch, layer, under, flag), "attributes": attributes, "index": compact.astype("<u4").ravel()})
+            index = compact.astype("<u4").ravel()
+            if batch == "arch" and layer == under and self.info["layers"][layer] in STAIR_GAP_LAYERS:
+                attributes, index, cut = cut_box(attributes, index, *STAIR_GAP)
+                if cut and self.info["layers"][layer] == "brick" and position[:, 0].max() > WALL_ENDS["x"][0] and not self.gap_closed:
+                    attributes, index = close_wall_ends(attributes, index)
+                    self.gap_closed = True
+                if not len(index):
+                    continue
+            result.append({"material": self.material(glb, batch, layer, under, flag), "attributes": attributes, "index": index})
         return result
 
     def write_map(self, path: Path) -> None:
@@ -159,6 +173,67 @@ class Level:
         # The size of each mesh lets an importer check that it turned the axes the right way.
         path.write_text(json.dumps({"units": "metres, Y up", "bounds": self.bounds, "props": props}, indent=1) + "\n", encoding="utf-8", newline="\n")
         LOG.info("Wrote %s with %d props", path.name, len(props))
+
+
+def cut_box(attributes: dict[str, np.ndarray], index: np.ndarray, low: tuple, high: tuple) -> tuple[dict[str, np.ndarray], np.ndarray, int]:
+    """Remove the part of a mesh inside a box. Return the attributes, the index and the number of triangles that changed."""
+    names = list(attributes)
+    widths = np.cumsum([attributes[n].shape[1] for n in names])[:-1]
+    corners = np.concatenate([attributes[n] for n in names], 1).astype("f8")  # The position comes first.
+    triangles = index.reshape(-1, 3)
+    position = corners[triangles][..., :3]
+    touched = ((position.max(1) > low) & (position.min(1) < high)).all(1)
+    if not touched.any():
+        return attributes, index, 0
+
+    pieces = []
+    for triangle in corners[triangles[touched]]:
+        inside = list(triangle)
+        # Each side of the box splits off what lies beyond it. What is left in the end lies in the box and goes away.
+        for axis in range(3):
+            for limit, sign in ((low[axis], 1), (high[axis], -1)):
+                inside, outside = split(inside, axis, limit, sign)
+                pieces += [(outside[0], outside[k], outside[k + 1]) for k in range(1, len(outside) - 1)]
+    added = np.array(pieces).reshape(-1, corners.shape[1])
+    index = np.concatenate([triangles[~touched].ravel(), np.arange(len(added)) + len(corners)]).astype("<u4")
+    used, index = np.unique(index, return_inverse=True)
+    streams = np.split(np.concatenate([corners, added])[used].astype("<f4"), widths, 1)
+    return dict(zip(names, streams)), index.astype("<u4").ravel(), int(touched.sum())
+
+
+def split(polygon: list[np.ndarray], axis: int, limit: float, sign: int) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    """Split a convex polygon at a plane. Return the part on the side that `sign` points to, then the other part."""
+    kept, rest = [], []
+    for a, b in zip(polygon, polygon[1:] + polygon[:1]):
+        da, db = sign * (a[axis] - limit), sign * (b[axis] - limit)
+        if da >= 0:
+            kept.append(a)
+        if da <= 0:
+            rest.append(a)
+        if da * db < 0:
+            middle = a + (b - a) * da / (da - db)
+            kept.append(middle)
+            rest.append(middle)
+    return (kept if len(kept) > 2 else []), (rest if len(rest) > 2 else [])
+
+
+def close_wall_ends(attributes: dict[str, np.ndarray], index: np.ndarray) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Add the two faces of the wall that look into the gap at the pump house stairs."""
+    (x0, x1), (y0, y1) = WALL_ENDS["x"], WALL_ENDS["y"]
+    count = len(attributes["POSITION"])
+    color = np.median(attributes["COLOR_0"], 0)
+    extra = {name: [] for name in attributes}
+    faces = []
+    for number, (z, way) in enumerate(((STAIR_GAP[0][2], 1), (STAIR_GAP[1][2], -1))):
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            extra["POSITION"].append((x, y, z))
+            extra["NORMAL"].append((0, 0, way))
+            extra["TEXCOORD_0"].append((x / 2, y / 2))
+            extra["COLOR_0"].append(color)
+        quad = (0, 1, 2, 0, 2, 3) if way > 0 else (0, 2, 1, 0, 3, 2)
+        faces += [count + number * 4 + corner for corner in quad]
+    merged = {name: np.concatenate([values, np.array(extra[name], "<f4")]).astype("<f4") for name, values in attributes.items()}
+    return merged, np.concatenate([index, np.array(faces, "<u4")]).astype("<u4")
 
 
 def quaternion(yaw: float, pitch: float, roll: float) -> list[float]:

@@ -18,17 +18,31 @@ void AIrontideHud::DrawHUD()
 	{
 		return;
 	}
-	const float Scale = Canvas->ClipY / 1080;
+	// Sizes are for a screen of 1080 lines. In a small editor window the text would be too small to read, so it stops shrinking.
+	const float Scale = FMath::Max(Canvas->ClipY / 1080, 0.65f);
 	const float Margin = 48 * Scale;
 	const FVector2D Middle(Canvas->ClipX / 2, Canvas->ClipY / 2);
 	const FLinearColor White(1, 1, 1, 0.9f);
 	const FLinearColor Red(1, 0.15f, 0.1f, 0.95f);
-	UFont* Font = GEngine->GetMediumFont();
+	UFont* Font = GEngine->GetLargeFont();
 
-	DrawText(Mode->Status(), White, Margin, Margin, Font, 1.4f * Scale);
+	// Draw text of a given height in pixels. Align is 0 for left, 0.5 for centred and 1 for right.
+	const auto Write = [&](const FString& Text, const FLinearColor& Color, float X, float Y, float Height, float Align)
+	{
+		float Width = 0;
+		float Natural = 0;
+		GetTextSize(Text, Width, Natural, Font, 1);
+		const float Zoom = Height * Scale / FMath::Max(Natural, 1.f);
+		const float Left = X - Width * Zoom * Align;
+		const float Offset = FMath::Max(2 * Scale, 1.f);
+		DrawText(Text, FLinearColor(0, 0, 0, 0.7f), Left + Offset, Y + Offset, Font, Zoom);
+		DrawText(Text, Color, Left, Y, Font, Zoom);
+	};
+
+	Write(Mode->Status(), White, Margin, Margin, 34, 0);
 	if (!Player->IsAlive())
 	{
-		DrawText(TEXT("You were hit. Back in a moment."), Red, Middle.X - 180 * Scale, Middle.Y, Font, 2 * Scale);
+		Write(TEXT("You were hit. Back in a moment."), Red, Middle.X, Middle.Y, 48, 0.5f);
 		return;
 	}
 
@@ -62,8 +76,8 @@ void AIrontideHud::DrawHUD()
 
 	const float Bottom = Canvas->ClipY - Margin;
 	const FString Ammo = Rifle.IsReloading() ? FString(TEXT("Reloading")) : FString::Printf(TEXT("%d / %d"), Rifle.Ammo(), Rifle.Spare());
-	DrawText(Rifle.Stats().Name, White, Canvas->ClipX - Margin - 220 * Scale, Bottom - 64 * Scale, Font, 1.2f * Scale);
-	DrawText(Ammo, White, Canvas->ClipX - Margin - 220 * Scale, Bottom - 34 * Scale, Font, 2 * Scale);
+	Write(Rifle.Stats().Name, White, Canvas->ClipX - Margin, Bottom - 92 * Scale, 30, 1);
+	Write(Ammo, White, Canvas->ClipX - Margin, Bottom - 54 * Scale, 54, 1);
 	DrawRect(FLinearColor(0, 0, 0, 0.45f), Margin, Bottom - 10 * Scale, 260 * Scale, 10 * Scale);
 	DrawRect(Player->HealthShare() > 0.35f ? White : Red, Margin, Bottom - 10 * Scale, 260 * Scale * Player->HealthShare(), 10 * Scale);
 }
