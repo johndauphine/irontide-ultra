@@ -25,3 +25,6 @@ __pycache__/
 # Node.js packages, and exports that the tools can write again
 node_modules/
 Export/
+
+# The map, which Content/Python/build_level.py makes from Export
+Content/Irontide/

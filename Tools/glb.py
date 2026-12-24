@@ -54,7 +54,7 @@ class GlbWriter:
         self.doc["accessors"].append(entry)
         return len(self.doc["accessors"]) - 1
 
-    def mesh(self, name: str, primitives: list[dict], translation: list[float] | None = None) -> None:
+    def mesh(self, name: str, primitives: list[dict]) -> None:
         """Add a mesh and a node that shows it. A primitive has `material`, `index` and glTF attribute arrays."""
         parts = [
             {
@@ -64,8 +64,6 @@ class GlbWriter:
             for p in primitives
         ]
         node = {"name": name, "mesh": len(self.doc["meshes"])}
-        if translation is not None:
-            node["translation"] = [float(v) for v in translation]
         self.doc["meshes"].append({"name": name, "primitives": parts})
         self.doc["scenes"][0]["nodes"].append(len(self.doc["nodes"]))
         self.doc["nodes"].append(node)

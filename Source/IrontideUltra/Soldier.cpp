@@ -1,0 +1,195 @@
+#include "Soldier.h"
+
+#include "AIController.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/GameInstance.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "IrontideCharacter.h"
+#include "IrontideGameMode.h"
+#include "IrontideUltra.h"
+#include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float HalfHeight = 90;
+	/** Heights above the middle of the body, in centimetres. */
+	constexpr float HeadFrom = 58;
+	constexpr float EyeHeight = 70;
+	constexpr float GunHeight = 45;
+	/** Seconds in sight after which the aim is as good as it gets. */
+	constexpr float SteadyAfter = 2.5f;
+	/** Seconds in sight before the first shot, so that the player can react. */
+	constexpr float Reaction = 0.45f;
+	constexpr float SightRange = 9000;
+	constexpr float BodySeconds = 4;
+}
+
+ASoldier::ASoldier()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+	GetCapsuleComponent()->SetCapsuleSize(34, HalfHeight);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	GetCharacterMovement()->bOrientRotationToMovement = false;
+	GetCharacterMovement()->bUseControllerDesiredRotation = true;
+	GetCharacterMovement()->RotationRate = FRotator(0, 420, 0);
+	bUseControllerRotationYaw = false;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
+	const auto Part = [this](const TCHAR* Name, UStaticMesh* Mesh, float Height, const FVector& Scale)
+	{
+		UStaticMeshComponent* Component = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Component->SetupAttachment(GetCapsuleComponent());
+		Component->SetStaticMesh(Mesh);
+		Component->SetRelativeLocation(FVector(0, 0, Height));
+		Component->SetRelativeScale3D(Scale);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return Component;
+	};
+	Body = Part(TEXT("Body"), Cylinder.Object, -16, FVector(0.45f, 0.45f, 1.45f));
+	Head = Part(TEXT("Head"), Sphere.Object, 74, FVector(0.26f));
+}
+
+void ASoldier::BeginPlay()
+{
+	Super::BeginPlay();
+	Stats = GetGameInstance()->GetSubsystem<UIrontideData>()->Rifleman;
+	Health = Stats.Health;
+}
+
+bool ASoldier::IsHead(const FVector& Point) const
+{
+	return Point.Z > GetActorLocation().Z + HeadFrom;
+}
+
+void ASoldier::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	const AIrontideCharacter* Target = Cast<AIrontideCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	AAIController* Brain = Cast<AAIController>(GetController());
+	if (!IsAlive() || !Brain)
+	{
+		return;
+	}
+	if (!Target || !Target->IsAlive())
+	{
+		Brain->StopMovement();
+		return;
+	}
+
+	const FVector Eye = GetActorLocation() + FVector(0, 0, EyeHeight);
+	const FVector Aim = Target->GetPawnViewLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IrontideSight), true, this);
+	Params.AddIgnoredActor(Target);
+	const bool bSees = FVector::DistSquared(Eye, Aim) < FMath::Square(SightRange)
+		&& !GetWorld()->LineTraceTestByChannel(Eye, Aim, ECC_Visibility, Params);
+	Seen = bSees ? Seen + DeltaTime : 0;
+	if (bSees)
+	{
+		Brain->SetFocus(const_cast<AIrontideCharacter*>(Target));
+	}
+	else
+	{
+		Brain->ClearFocus(EAIFocusPriority::Gameplay);
+	}
+	GetCharacterMovement()->MaxWalkSpeed = bSees ? Stats.CombatSpeed : Stats.SprintSpeed;
+
+	if ((DecideIn -= DeltaTime) <= 0)
+	{
+		DecideIn = FMath::FRandRange(0.5f, 1.2f);
+		Decide(*Target, bSees);
+	}
+	ShotIn -= DeltaTime;
+	if (Seen > Reaction && ShotIn <= 0)
+	{
+		if (ShotsLeft <= 0)
+		{
+			ShotsLeft = FMath::RandRange(Stats.Burst.X, Stats.Burst.Y);
+		}
+		Shoot(*Target);
+		const bool bBurstEnds = --ShotsLeft <= 0;
+		ShotIn = bBurstEnds ? FMath::FRandRange(Stats.Pause.X, Stats.Pause.Y) : 60 / Stats.RoundsPerMinute;
+	}
+}
+
+void ASoldier::Decide(const APawn& Target, bool bSees)
+{
+	AAIController* Brain = CastChecked<AAIController>(GetController());
+	const FVector Here = GetActorLocation();
+	const FVector There = Target.GetActorLocation();
+	const float Distance = FVector::Dist2D(Here, There);
+	if (!bSees || Distance > Stats.Range.Y)
+	{
+		Brain->MoveToLocation(There, Stats.Range.X * 0.5f);
+		return;
+	}
+	// Move sideways, and away from a target that is too close, so that the soldier is harder to hit.
+	const FVector Away = (Here - There).GetSafeNormal2D();
+	const FVector Side = FVector(-Away.Y, Away.X, 0) * (FMath::RandBool() ? 1 : -1);
+	const FVector Wanted = Here + Side * FMath::FRandRange(150.f, 450.f) + Away * (Distance < Stats.Range.X ? 400 : 0);
+	FNavLocation Place;
+	const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+	if (Navigation && Navigation->ProjectPointToNavigation(Wanted, Place, FVector(150, 150, 200)))
+	{
+		Brain->MoveToLocation(Place.Location);
+	}
+}
+
+void ASoldier::Shoot(const APawn& Target)
+{
+	const FVector Muzzle = GetActorLocation() + FVector(0, 0, GunHeight) + GetActorForwardVector() * 45;
+	const FVector Aim = Target.GetPawnViewLocation() - FVector(0, 0, 25);
+	const float Error = FMath::Lerp(Stats.Spread.X, Stats.Spread.Y, FMath::Min(1.f, Seen / SteadyAfter));
+	const FVector Direction = FMath::VRandCone(Aim - Muzzle, Error);
+	const FVector End = Muzzle + Direction * SightRange;
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(IrontideSoldierShot), true, this);
+	// The capsule of a player does not block the visibility channel, so ask for pawns as well.
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	Objects.AddObjectTypesToQuery(ECC_Pawn);
+	const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Muzzle, End, Objects, Params);
+	if (AIrontideCharacter* Player = Cast<AIrontideCharacter>(Hit.GetActor()))
+	{
+		Player->TakeDamage(Stats.Damage, FPointDamageEvent(Stats.Damage, Hit, Direction, nullptr), GetController(), this);
+	}
+#if ENABLE_DRAW_DEBUG
+	DrawDebugLine(GetWorld(), Muzzle, bHit ? Hit.ImpactPoint : End, FColor(255, 150, 90), false, 0.05f, 0, 0.8f);
+#endif
+}
+
+float ASoldier::TakeDamage(float Damage, const FDamageEvent& Event, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (!IsAlive())
+	{
+		return 0;
+	}
+	Super::TakeDamage(Damage, Event, EventInstigator, DamageCauser);
+	const float Taken = Damage * Stats.Armour;
+	Health -= Taken;
+	if (!IsAlive())
+	{
+		if (AIrontideGameMode* Mode = GetWorld()->GetAuthGameMode<AIrontideGameMode>())
+		{
+			Mode->SoldierDied();
+		}
+		DetachFromControllerPendingDestroy();
+		GetCharacterMovement()->DisableMovement();
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		// Lay the stand-in on the ground.
+		SetActorRotation(FRotator(90, GetActorRotation().Yaw, 0));
+		AddActorWorldOffset(FVector(0, 0, 30 - HalfHeight));
+		SetLifeSpan(BodySeconds);
+	}
+	return Taken;
+}

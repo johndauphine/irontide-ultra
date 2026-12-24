@@ -5,6 +5,7 @@ The result goes to `Export/Level`, which Git ignores because this tool can write
     map.glb          buildings, ground, decals and glass, cut into cells so that the engine can hide unseen ones
     props.glb        one mesh for each kind of prop, at the origin
     placements.json  where each prop stands
+    materials.json   the textures and the blend mode of each material
     gameplay.json    spawns, cover, objectives, ladders and collision surfaces, as in the browser game
     textures/        colour, normal, height and ORM (occlusion, roughness, metal) maps
 
@@ -48,6 +49,7 @@ class Level:
     def __init__(self, source: Path, work: Path) -> None:
         self.info = json.loads((source / "public/assets/level/scene.json").read_text(encoding="utf-8"))
         self.batches = {}
+        self.materials: dict[str, dict] = {}
         for batch in self.info["batches"]:
             name = batch["name"]
             streams = {k: np.fromfile(work / f"{name}.{k}", t).reshape(-1, n) for k, (t, n) in TYPES.items()}
@@ -81,22 +83,20 @@ class Level:
             definition |= {"alphaMode": "BLEND"}
         return glb.material(definition)
 
-    def primitives(self, glb: GlbWriter, batch: str, number: int, shift: bool) -> list[dict]:
-        """Return one geometry, split by material. `shift` adds the origin of the geometry to its positions."""
+    def primitives(self, glb: GlbWriter, batch: str, number: int) -> list[dict]:
+        """Return one geometry, split by material."""
         items, streams, indices = self.batches[batch]
         item = items[number]
         (first, count), (start, length) = item["v"], item["i"]
         part = {k: v[first:first + count] for k, v in streams.items()}
         triangles = indices[start:start + length].reshape(-1, 3)
 
-        position = part["pos"][:, :3].astype("<f4") * item["s"]
-        if shift:
-            position += np.array(item["o"], "<f4")
+        position = (part["pos"][:, :3] * item["s"] + np.array(item["o"])).astype("<f4")
         normal = part["nor"][:, :3].astype("<f4")
         normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-6)
         uv = part["uv"].astype("<f4")
         if batch == "ground":  # The browser game derives these from the place in the world.
-            uv = ((part["pos"][:, [0, 2]] * item["s"] + np.array(item["o"])[[0, 2]]) / GROUND_TILE).astype("<f4")
+            uv = position[:, [0, 2]] / GROUND_TILE
         # The file holds square roots with a range of 0 to 2. Vertex colours in Unreal end at 1.
         root = part["col"].astype("<f4") / 255
         color = np.concatenate([np.minimum(root[:, :3] ** 2 * 2, 1), root[:, 3:] ** 2], 1).astype("<f4")
@@ -117,19 +117,30 @@ class Level:
         """Write everything that stands still and is not a prop."""
         glb = GlbWriter("irontide-ultra export_level.py")
         for batch in MAP_BATCHES:
-            for number, item in enumerate(self.batches[batch][0]):
-                glb.mesh(f"SM_{batch}_{number:02d}", self.primitives(glb, batch, number, shift=False), item["o"])
+            for number in range(len(self.batches[batch][0])):
+                # Positions hold the place in the world, so an importer that drops node transforms does no harm.
+                glb.mesh(f"SM_{batch}_{number:02d}", self.primitives(glb, batch, number))
         glb.write(path)
+        self.note_materials(glb)
         LOG.info("Wrote %s with %d meshes and %d materials", path.name, len(glb.doc["meshes"]), len(glb.doc["materials"]))
 
     def write_props(self, path: Path) -> None:
         """Write the finest version of each kind of prop. Unreal makes its own levels of detail."""
         glb = GlbWriter("irontide-ultra export_level.py")
         for kind in self.info["kinds"]:
-            parts = [p for batch, number in kind["lods"][0].items() for p in self.primitives(glb, batch, number, shift=True)]
+            parts = [p for batch, number in kind["lods"][0].items() for p in self.primitives(glb, batch, number)]
             glb.mesh(f"SM_{kind['name']}", parts)
         glb.write(path)
+        self.note_materials(glb)
         LOG.info("Wrote %s with %d meshes and %d materials", path.name, len(glb.doc["meshes"]), len(glb.doc["materials"]))
+
+    def note_materials(self, glb: GlbWriter) -> None:
+        """Remember the kind and the textures of each material, for engines that build their own materials."""
+        for material in glb.doc["materials"]:
+            mode = material.get("alphaMode", "OPAQUE").lower()
+            texture = material.get("normalTexture")
+            uri = glb.doc["images"][texture["index"]]["uri"] if texture else None
+            self.materials[material["name"]] = {"mode": mode, "textures": Path(uri).name.removesuffix("_normal.png") if uri else None}
 
     def write_placements(self, path: Path) -> None:
         """Write the place of each prop. Rotations are quaternions (x, y, z, w)."""
@@ -141,7 +152,9 @@ class Level:
                 "mesh": f"SM_{entry['name']}", "surface": entry["surface"], "mode": modes[mode], "position": [x, y, z],
                 "rotation": [round(v, 6) for v in quaternion(yaw, pitch, roll)], "scale": scale, "tint": [r, g, b],
             })
-        path.write_text(json.dumps({"units": "metres, Y up", "props": props}, indent=1) + "\n", encoding="utf-8", newline="\n")
+        # The size of each mesh lets an importer check that it turned the axes the right way.
+        bounds = {f"SM_{k['name']}": {"min": k["min"], "max": k["max"]} for k in self.info["kinds"]}
+        path.write_text(json.dumps({"units": "metres, Y up", "bounds": bounds, "props": props}, indent=1) + "\n", encoding="utf-8", newline="\n")
         LOG.info("Wrote %s with %d props", path.name, len(props))
 
 
@@ -204,6 +217,8 @@ def main() -> None:
         level.write_map(args.output / "map.glb")
         level.write_props(args.output / "props.glb")
         level.write_placements(args.output / "placements.json")
+        text = json.dumps(level.materials, indent=1, sort_keys=True) + "\n"
+        (args.output / "materials.json").write_text(text, encoding="utf-8", newline="\n")
         write_textures(level.info, work, args.output / "textures")
     shutil.copyfile(args.source / "public/assets/level/level.json", args.output / "gameplay.json")
 
