@@ -23,6 +23,9 @@ namespace
 	constexpr float MinSpawnDistance = 1600;
 	constexpr float GoodSpawnDistance = 3200;
 	constexpr float RespawnSeconds = 3;
+	/** Soldiers that may shoot at once, and the distance in centimetres within which one more may. */
+	constexpr int32 MaxShooters = 2;
+	constexpr float CloseRange = 700;
 }
 
 AIrontideGameMode::AIrontideGameMode()
@@ -112,6 +115,28 @@ bool AIrontideGameMode::SpawnSoldier()
 	return GetWorld()->SpawnActor<ASoldier>(Ground.Location + FVector(0, 0, 95), FRotator::ZeroRotator, Options) != nullptr;
 }
 
+bool AIrontideGameMode::MayShoot(const ASoldier& Soldier, float Distance)
+{
+	for (auto It = Shooters.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!Shooters.Contains(&Soldier) && Shooters.Num() >= MaxShooters + (Distance < CloseRange ? 1 : 0))
+	{
+		return false;
+	}
+	Shooters.Add(&Soldier);
+	return true;
+}
+
+void AIrontideGameMode::StopShooting(const ASoldier& Soldier)
+{
+	Shooters.Remove(&Soldier);
+}
+
 void AIrontideGameMode::SoldierDied()
 {
 	--Alive;
@@ -147,6 +172,7 @@ void AIrontideGameMode::Respawn(AController* Player)
 		Soldier->Destroy();
 	}
 	Alive = 0;
+	Shooters.Reset();
 	if (APawn* Old = Player->GetPawn())
 	{
 		Player->UnPossess();

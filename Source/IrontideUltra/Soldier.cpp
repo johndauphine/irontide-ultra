@@ -24,10 +24,16 @@ namespace
 	constexpr float EyeHeight = 70;
 	constexpr float GunHeight = 45;
 	/** Seconds in sight after which the aim is as good as it gets. */
-	constexpr float SteadyAfter = 2.5f;
+	constexpr float SteadyAfter = 4;
 	/** Seconds in sight before the first shot, so that the player can react. */
 	constexpr float Reaction = 0.45f;
 	constexpr float SightRange = 9000;
+	/** Sideways aiming error at the target in centimetres, on top of the angle. */
+	constexpr float AimWander = 30;
+	/** How much each metre per second of the target's and of the soldier's own speed widens the error. */
+	constexpr float TargetSpeedError = 0.17f;
+	constexpr float OwnSpeedError = 0.18f;
+	constexpr float CrouchError = 1.12f;
 	constexpr float BodySeconds = 4;
 }
 
@@ -109,14 +115,30 @@ void ASoldier::Tick(float DeltaTime)
 		Decide(*Target, bSees);
 	}
 	ShotIn -= DeltaTime;
+	AIrontideGameMode* Mode = GetWorld()->GetAuthGameMode<AIrontideGameMode>();
+	if (!bSees && ShotsLeft > 0)
+	{
+		// Give the turn to shoot back, or this soldier would block the others.
+		ShotsLeft = 0;
+		Mode->StopShooting(*this);
+	}
 	if (Seen > Reaction && ShotIn <= 0)
 	{
 		if (ShotsLeft <= 0)
 		{
+			if (!Mode->MayShoot(*this, FVector::Dist(Eye, Aim)))
+			{
+				ShotIn = FMath::FRandRange(0.3f, 0.8f);
+				return;
+			}
 			ShotsLeft = FMath::RandRange(Stats.Burst.X, Stats.Burst.Y);
 		}
 		Shoot(*Target);
 		const bool bBurstEnds = --ShotsLeft <= 0;
+		if (bBurstEnds)
+		{
+			Mode->StopShooting(*this);
+		}
 		ShotIn = bBurstEnds ? FMath::FRandRange(Stats.Pause.X, Stats.Pause.Y) : 60 / Stats.RoundsPerMinute;
 	}
 }
@@ -148,8 +170,20 @@ void ASoldier::Shoot(const APawn& Target)
 {
 	const FVector Muzzle = GetActorLocation() + FVector(0, 0, GunHeight) + GetActorForwardVector() * 45;
 	const FVector Aim = Target.GetPawnViewLocation() - FVector(0, 0, 25);
-	const float Error = FMath::Lerp(Stats.Spread.X, Stats.Spread.Y, FMath::Min(1.f, Seen / SteadyAfter));
-	const FVector Direction = FMath::VRandCone(Aim - Muzzle, Error);
+	// The rules of the browser game: the aim steadies with time, and movement on either side spoils it.
+	const float Distance = FMath::Max(200.f, static_cast<float>(FVector::Dist(Muzzle, Aim)));
+	const float TargetSpeed = Target.GetVelocity().Size2D() / MetresToUnits;
+	const float OwnSpeed = GetVelocity().Size2D() / MetresToUnits;
+	float Error = FMath::Lerp(Stats.Spread.X, Stats.Spread.Y, FMath::SmoothStep(0.f, SteadyAfter, Seen));
+	Error *= 1 + TargetSpeed * TargetSpeedError + OwnSpeed * OwnSpeedError;
+	Error *= CastChecked<ACharacter>(&Target)->bIsCrouched ? CrouchError : 1;
+	Error += AimWander / Distance;
+	// Most bullets pass near the middle, and a few go wide.
+	const float Radius = Error * 0.72f * FMath::Sqrt(-2 * FMath::Loge(1 - FMath::FRand() * 0.95f));
+	const float Angle = FMath::FRand() * 2 * PI;
+	const FRotationMatrix Axes((Aim - Muzzle).Rotation());
+	const FVector Offset = Axes.GetUnitAxis(EAxis::Y) * FMath::Cos(Angle) + Axes.GetUnitAxis(EAxis::Z) * FMath::Sin(Angle);
+	const FVector Direction = (Axes.GetUnitAxis(EAxis::X) + Offset * Radius).GetSafeNormal();
 	const FVector End = Muzzle + Direction * SightRange;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(IrontideSoldierShot), true, this);
@@ -161,7 +195,8 @@ void ASoldier::Shoot(const APawn& Target)
 	const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Muzzle, End, Objects, Params);
 	if (AIrontideCharacter* Player = Cast<AIrontideCharacter>(Hit.GetActor()))
 	{
-		Player->TakeDamage(Stats.Damage, FPointDamageEvent(Stats.Damage, Hit, Direction, nullptr), GetController(), this);
+		const float Damage = Stats.Damage * FMath::Clamp(1.1f - Distance / (120 * MetresToUnits), 0.6f, 1.f);
+		Player->TakeDamage(Damage, FPointDamageEvent(Damage, Hit, Direction, nullptr), GetController(), this);
 	}
 #if ENABLE_DRAW_DEBUG
 	DrawDebugLine(GetWorld(), Muzzle, bHit ? Hit.ImpactPoint : End, FColor(255, 150, 90), false, 0.05f, 0, 0.8f);
@@ -181,6 +216,7 @@ float ASoldier::TakeDamage(float Damage, const FDamageEvent& Event, AController*
 	{
 		if (AIrontideGameMode* Mode = GetWorld()->GetAuthGameMode<AIrontideGameMode>())
 		{
+			Mode->StopShooting(*this);
 			Mode->SoldierDied();
 		}
 		DetachFromControllerPendingDestroy();
