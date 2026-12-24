@@ -197,7 +197,7 @@ def import_meshes(materials: dict[str, unreal.MaterialInterface]) -> dict[str, u
     pipeline = unreal.InterchangeGenericAssetsPipeline()
     pipeline.material_pipeline.set_editor_property("import_materials", False)
     pipeline.material_pipeline.texture_pipeline.set_editor_property("import_textures", False)
-    pipeline.mesh_pipeline.set_editor_property("combine_static_meshes", False)
+    pipeline.mesh_pipeline.set_editor_property("combine_static_meshes_behavior", unreal.InterchangeCombineStaticMeshesBehavior.DO_NOT_COMBINE)
     pipeline.mesh_pipeline.set_editor_property("build_nanite", True)
     pipeline.mesh_pipeline.set_editor_property("collision", False)
     folder = f"{ROOT}/Meshes"
@@ -216,13 +216,16 @@ def import_meshes(materials: dict[str, unreal.MaterialInterface]) -> dict[str, u
                 continue
             mesh.set_material(index, materials[name])
             translucent |= materials[name].get_blend_mode() == unreal.BlendMode.BLEND_TRANSLUCENT
-        if translucent:  # Nanite cannot draw these.
-            settings = mesh.get_editor_property("nanite_settings")
-            settings.enabled = False
-            mesh.set_editor_property("nanite_settings", settings)
         # Bullets and feet meet the drawn surface itself. That costs more than simple shapes, but nothing is left out.
         body = mesh.get_editor_property("body_setup")
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        settings = mesh.get_editor_property("nanite_settings")
+        settings.enabled = not translucent  # Nanite cannot draw these.
+        # Collision uses the simplified copy that Nanite keeps, so that copy needs all triangles.
+        settings.fallback_target = unreal.NaniteFallbackTarget.PERCENT_TRIANGLES
+        settings.fallback_percent_triangles = 1
+        # This builds the mesh again. Without that, the navigation does not see the collision set above.
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, settings, True)
         result[mesh.get_name()] = mesh
     LOG.info("Imported %d meshes", len(result))
     return result
@@ -266,7 +269,9 @@ def add_map(meshes: dict[str, unreal.StaticMesh]) -> None:
         component = spawn(unreal.StaticMeshActor, unreal.Vector(), label=name).static_mesh_component
         component.set_static_mesh(meshes[name])
         if name.startswith("SM_decal_"):
-            component.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            # A profile replaces the collision of the mesh. The setting alone is lost when the map is loaded.
+            component.set_collision_profile_name("NoCollision")
+            component.set_editor_property("can_ever_affect_navigation", False)
             component.set_cast_shadow(False)
 
 
@@ -333,7 +338,8 @@ def main() -> None:
         return
 
     levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    levels.new_level("/Game/Irontide_Empty")  # Close the map, so that its assets can be replaced.
+    # Close the map, so that its assets can be replaced.
+    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
     if ASSETS.does_directory_exist(ROOT):
         ASSETS.delete_directory(ROOT)
     placements = read("placements.json")
@@ -347,7 +353,6 @@ def main() -> None:
     add_gameplay(read("gameplay.json"))
     add_light()
     levels.save_current_level()
-    ASSETS.delete_asset("/Game/Irontide_Empty")
     LOG.info("Saved %s", MAP)
 
 
