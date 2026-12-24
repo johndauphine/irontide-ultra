@@ -1,0 +1,9 @@
+{
+  "name": "irontide-ultra-tools",
+  "private": true,
+  "type": "module",
+  "description": "Node.js packages for Tools/decode_level.mjs",
+  "dependencies": {
+    "meshoptimizer": "^1.3.0"
+  }
+}

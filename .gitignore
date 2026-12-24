@@ -21,3 +21,7 @@ Saved/
 __pycache__/
 *.pyc
 .venv/
+
+# Node.js packages, and exports that the tools can write again
+node_modules/
+Export/
