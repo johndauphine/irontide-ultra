@@ -8,6 +8,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "IrontideCharacter.h"
 #include "IrontideUltra.h"
+#include "RifleView.h"
 #include "Soldier.h"
 
 namespace
@@ -45,7 +46,7 @@ void URifleComponent::Reload()
 	{
 		return;
 	}
-	ReloadLeft = Rounds > 0 ? Gun.ReloadSeconds : Gun.ReloadEmptySeconds;
+	ReloadLeft = ReloadLength = Rounds > 0 ? Gun.ReloadSeconds : Gun.ReloadEmptySeconds;
 }
 
 float URifleComponent::Spread() const
@@ -118,9 +119,10 @@ void URifleComponent::Fire()
 		Soldier->TakeDamage(Damage, FPointDamageEvent(Damage, Hit, Direction, nullptr), Controller, Owner);
 		LastHitTime = GetWorld()->GetTimeSeconds();
 	}
+	Owner->GetRifleView().Kick();
 #if ENABLE_DRAW_DEBUG
 	// Stand-ins until the game has its own tracers and impact effects.
-	const FVector Muzzle = Eye + View.RotateVector(FVector(60, 12, -12));
+	const FVector Muzzle = Owner->GetRifleView().Muzzle();
 	DrawDebugLine(GetWorld(), Muzzle, bHit ? Hit.ImpactPoint : End, FColor(255, 210, 130), false, 0.04f, 0, 0.6f);
 	if (bHit)
 	{

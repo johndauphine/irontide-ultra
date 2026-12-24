@@ -30,6 +30,8 @@ public:
 	float Aim() const { return AimAmount; }
 	/** Half angle of the cone in which bullets leave, in radians. */
 	float Spread() const;
+	/** How far the reload has come, from 0 to 1. It is 0 without a reload. */
+	float ReloadShare() const { return ReloadLeft > 0 ? 1 - ReloadLeft / ReloadLength : 0; }
 	/** World time of the last hit on a soldier, for the hit marker. */
 	double LastHitTime = -10;
 
@@ -46,6 +48,7 @@ private:
 	float AimAmount = 0;
 	float Bloom = 0;
 	float ReloadLeft = 0;
+	float ReloadLength = 1;
 	float ShotWait = 0;
 	float SinceShot = 10;
 };

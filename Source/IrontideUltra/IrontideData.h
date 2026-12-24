@@ -39,6 +39,26 @@ struct FGunStats
 	float Zoom = 1.3f;
 	float Mobility = 1;
 
+	/** Place of the gun in the view when it is not aimed: X forward, Y right, Z up. */
+	FVector HipOffset = FVector(30, 10, -15.2);
+	FRotator HipTurn = FRotator(1, -3.4, 2.5);
+	/** The same while aiming, where the axis of the sight runs through the eye. */
+	FVector AimOffset = FVector(7.6, 0, -12.75);
+	/** Muzzle in gun space, with the same axes. */
+	FVector Muzzle = FVector(51.8, 0, 5.25);
+	/** How far the bolt moves back. */
+	float BoltTravel = 5.5f;
+	/** Visible jolt per shot: distance back, and degrees up and sideways. */
+	float KickBack = 2.1f;
+	float KickPitch = 2.1f;
+	float KickRoll = 2;
+	/** Share of the jolt that is left while aiming. */
+	float KickAds = 0.42f;
+	/** Vertical field of view in which the gun is drawn, in degrees. The world has its own. */
+	float ViewFieldOfView = 54;
+	/** Factor on that angle while aiming. */
+	float ViewZoom = 0.74f;
+
 	/** Damage of one bullet at a distance, linear between the listed points. */
 	float DamageAt(float Distance) const;
 };

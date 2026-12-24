@@ -3,8 +3,8 @@
 A rebuild of [Irontide](https://github.com/johndauphine/irontide) as a Windows game in Unreal Engine, with models
 prepared in Blender. The browser game stays in its own repository and is not changed by this project.
 
-**Status:** first draft. The code and the map import for the first milestone are written, but not yet compiled or
-played.
+**Status:** early. The map, the rifle and the first soldiers run in Unreal, but soldiers are still plain shapes and
+there is no sound.
 
 ## First milestone
 
@@ -55,6 +55,22 @@ puddles and rust come from shaders in the browser game, so the Unreal materials 
 The map is built from CC0 assets. Their sources are listed in the
 [browser game's credits](https://github.com/johndauphine/irontide/blob/main/docs/credits/level.md).
 
+## Convert the rifle
+
+```bash
+python Tools/export_weapon.py --source ../irontide
+```
+
+This writes the rifle and the first-person arms to `Export/Weapons`. How the hands hold the rifle is stored in
+`SourceData/carbine_arms.json`. To make that file again, run
+`node Tools/bake_arms.mjs ../irontide carbine SourceData/carbine_arms.json` (Node.js 22.15+, after `npm install`).
+
+The models are used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with changes: the rifle is
+["Classic M4"](https://sketchfab.com/3d-models/classic-m4-31a6d8c46eae4750bcf3458dee2d4b45) by SpatialNeglect, and the
+arms are from ["FPS AK-74m animations"](https://sketchfab.com/3d-models/fps-ak-74m-animations-94be8385c402474cacd39bc096c6ca14)
+by Cransh, with arms by DJMaesen (bumstrum). The changes, and the sources of the smaller parts, are listed in the
+[browser game's credits](https://github.com/johndauphine/irontide/blob/main/docs/credits/weapons.md).
+
 ## Build the Unreal project
 
 Needs Unreal Engine 5.9 and Visual Studio 2022 Build Tools with C++ and the .NET Framework 4.8 SDK. Replace `ENGINE`
@@ -65,7 +81,7 @@ ENGINE\Engine\Build\BatchFiles\Build.bat IrontideUltraEditor Win64 Development -
 ENGINE\Engine\Binaries\Win64\UnrealEditor.exe FULL_PATH\IrontideUltra.uproject -ExecutePythonScript=FULL_PATH\Content\Python\build_level.py
 ```
 
-The second command imports the map from `Export/Level`. Log messages of the game are in the channel `LogIrontide`.
+The second command imports the map from `Export/Level`. Run it once more with `build_weapons.py` for the rifle. Log messages of the game are in the channel `LogIrontide`.
 
 Models, textures, sounds and Unreal files are stored with [Git LFS](https://git-lfs.com). Run `git lfs install` once
 before you clone.

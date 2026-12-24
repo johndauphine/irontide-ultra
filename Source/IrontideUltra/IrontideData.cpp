@@ -71,6 +71,19 @@ namespace
 		}
 	}
 
+	/** Read a list of three numbers. Returns false and keeps the value if it is missing. */
+	bool ReadTriple(const FJsonObject& From, const TCHAR* Name, FVector& Value)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (!From.TryGetArrayField(FStringView(Name), List) || List->Num() != 3)
+		{
+			UE_LOG(LogIrontide, Warning, TEXT("SourceData has no triple \"%s\", using the default"), Name);
+			return false;
+		}
+		Value = FVector((*List)[0]->AsNumber(), (*List)[1]->AsNumber(), (*List)[2]->AsNumber());
+		return true;
+	}
+
 	/** Read a list of pairs. */
 	void ReadPairs(const FJsonObject& From, const TCHAR* Name, TArray<FVector2f>& Values, const FVector2f& Factor)
 	{
@@ -153,6 +166,7 @@ void UIrontideData::LoadGun(const FJsonObject& Gun)
 	Read(Gun, TEXT("range"), Carbine.Range, MetresToUnits);
 	Read(Gun, TEXT("zoom"), Carbine.Zoom);
 	Read(Gun, TEXT("mobility"), Carbine.Mobility);
+	Read(Gun, TEXT("viewFov"), Carbine.ViewZoom);
 	ReadPairs(Gun, TEXT("falloff"), Carbine.Falloff, FVector2f(MetresToUnits, 1));
 
 	const TSharedPtr<FJsonObject>* Part = nullptr;
@@ -179,6 +193,49 @@ void UIrontideData::LoadGun(const FJsonObject& Gun)
 		Read(**Part, TEXT("ads"), Carbine.AdsSeconds);
 		Read(**Part, TEXT("reload"), Carbine.ReloadSeconds);
 		Read(**Part, TEXT("reloadEmpty"), Carbine.ReloadEmptySeconds);
+	}
+
+	// The browser game has -Z forward, X right and Y up, so a turn to the left and a tilt to the left are positive there.
+	FVector At;
+	if (Gun.TryGetObjectField(TEXTVIEW("hip"), Part))
+	{
+		if (ReadTriple(**Part, TEXT("position"), At))
+		{
+			Carbine.HipOffset = FVector(-At.Z, At.X, At.Y) * MetresToUnits;
+		}
+		if (ReadTriple(**Part, TEXT("rotation"), At))
+		{
+			Carbine.HipTurn = FRotator(At.X, -At.Y, -At.Z);
+		}
+	}
+	if (Gun.TryGetObjectField(TEXTVIEW("sight"), Part))
+	{
+		double Height = 0;
+		double Along = 0;
+		double Distance = 0;
+		Read(**Part, TEXT("y"), Height);
+		Read(**Part, TEXT("z"), Along);
+		Read(**Part, TEXT("distance"), Distance);
+		Carbine.AimOffset = FVector(Distance + Along, 0, -Height) * MetresToUnits;
+	}
+	if (ReadTriple(Gun, TEXT("muzzle"), At))
+	{
+		Carbine.Muzzle = FVector(-At.Z, At.X, At.Y) * MetresToUnits;
+	}
+	if (ReadTriple(Gun, TEXT("boltTravel"), At))
+	{
+		Carbine.BoltTravel = At.Z * MetresToUnits;
+	}
+	if (Gun.TryGetObjectField(TEXTVIEW("recoil"), Part))
+	{
+		Read(**Part, TEXT("adsKick"), Carbine.KickAds);
+		const TSharedPtr<FJsonObject>* Kick = nullptr;
+		if ((*Part)->TryGetObjectField(TEXTVIEW("kick"), Kick))
+		{
+			Read(**Kick, TEXT("back"), Carbine.KickBack, MetresToUnits);
+			Read(**Kick, TEXT("pitch"), Carbine.KickPitch);
+			Read(**Kick, TEXT("roll"), Carbine.KickRoll);
+		}
 	}
 }
 

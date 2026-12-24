@@ -9,6 +9,7 @@ class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
 class URifleComponent;
+class URifleView;
 struct FInputActionValue;
 
 /** The operator that the player controls, in first person. */
@@ -31,6 +32,7 @@ public:
 	bool IsSprinting() const;
 	float HealthShare() const { return Health / Stats.Health; }
 	const URifleComponent& GetRifle() const { return *Rifle; }
+	URifleView& GetRifleView() const { return *RifleView; }
 
 private:
 	void CreateInput();
@@ -42,6 +44,8 @@ private:
 	TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<URifleComponent> Rifle;
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<URifleView> RifleView;
 
 	// The input is made in code, so that the project needs no input assets.
 	UPROPERTY(Transient)

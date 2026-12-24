@@ -33,10 +33,14 @@ TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 
 
 class UnrealHandler(logging.Handler):
-    """Sends Python's log messages to the output log of the editor."""
+    """Sends Python's log messages to the output log of the editor, with the name of the script in front."""
+
+    def __init__(self, script: str) -> None:
+        super().__init__()
+        self.script = script
 
     def emit(self, record: logging.LogRecord) -> None:
-        text = f"build_level: {record.getMessage()}"
+        text = f"{self.script}: {record.getMessage()}"
         if record.levelno >= logging.ERROR:
             unreal.log_error(text)
         elif record.levelno >= logging.WARNING:
@@ -332,7 +336,7 @@ def main() -> None:
     """Import everything and build the map."""
     logger = logging.getLogger("build_level")
     logger.setLevel(logging.INFO)
-    logger.handlers = [UnrealHandler()]
+    logger.handlers = [UnrealHandler("build_level")]
     logger.propagate = False
     if not (SOURCE / "materials.json").exists():
         LOG.error("There is no export in %s. Run Tools/export_level.py first", SOURCE)
@@ -357,4 +361,5 @@ def main() -> None:
     LOG.info("Saved %s", MAP)
 
 
-main()
+if __name__ == "__main__":
+    main()

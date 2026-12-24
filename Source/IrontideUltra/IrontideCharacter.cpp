@@ -14,6 +14,7 @@
 #include "IrontideGameMode.h"
 #include "IrontideUltra.h"
 #include "RifleComponent.h"
+#include "RifleView.h"
 
 namespace
 {
@@ -36,6 +37,8 @@ AIrontideCharacter::AIrontideCharacter()
 	Camera->bUsePawnControlRotation = true;
 	Camera->SetFieldOfView(FieldOfView);
 	Rifle = CreateDefaultSubobject<URifleComponent>(TEXT("Rifle"));
+	RifleView = CreateDefaultSubobject<URifleView>(TEXT("RifleView"));
+	RifleView->SetupAttachment(Camera);
 	GetCharacterMovement()->NavAgentProps.bCanCrouch = true;
 }
 
