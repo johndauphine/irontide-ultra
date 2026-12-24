@@ -1,0 +1,104 @@
+{
+  "CAMERA": {
+    "maxPitch": 1.52,
+    "bob": {
+      "walk": 0.012,
+      "sprint": 0.024,
+      "crouch": 0.008
+    },
+    "strafeRoll": 0.009,
+    "slideRoll": 0.06,
+    "sprintFov": 1.045,
+    "tacticalFov": 1.075,
+    "slideFov": 1.085,
+    "lean": {
+      "side": 0.36,
+      "up": 0.3,
+      "roll": 0.045
+    },
+    "shake": {
+      "pitch": 0.036,
+      "yaw": 0.03,
+      "roll": 0.045,
+      "move": 0.035
+    }
+  },
+  "HEALTH": {
+    "max": 100,
+    "regenDelay": 4.5,
+    "regenRate": 42
+  },
+  "MOVE": {
+    "radius": 0.32,
+    "height": {
+      "stand": 1.8,
+      "crouch": 1.25,
+      "slide": 0.95
+    },
+    "eye": {
+      "stand": 1.68,
+      "crouch": 1.1,
+      "slide": 0.74
+    },
+    "speed": {
+      "walk": 4.8,
+      "sprint": 6.6,
+      "tactical": 7.6,
+      "crouch": 2.6
+    },
+    "strafe": 0.92,
+    "backward": 0.84,
+    "ads": 0.6,
+    "accelerate": 62,
+    "brake": 48,
+    "sprintAccelerate": 17,
+    "airAccelerate": 13,
+    "jumpHeight": 1,
+    "coyote": 0.1,
+    "jumpBuffer": 0.14,
+    "tacticalTime": 4,
+    "tacticalRecharge": 0.8,
+    "slide": {
+      "minSpeed": 5.4,
+      "boost": 8.7,
+      "friction": 5.6,
+      "end": 3.1,
+      "maxTime": 1.15,
+      "cooldown": 0.35,
+      "boostCooldown": 1.5,
+      "steer": 2.2
+    },
+    "mantle": {
+      "min": 0.44,
+      "max": 1.42,
+      "reach": 0.5
+    },
+    "ladderSpeed": 2.9,
+    "softLanding": 7,
+    "fallDamageFrom": 14,
+    "fallDamageFatal": 23
+  },
+  "SHOULDER": {
+    "hip": {
+      "side": 0.52,
+      "up": 0.12,
+      "back": 2.15
+    },
+    "aim": {
+      "side": 0.6,
+      "up": 0.1,
+      "back": 1.6
+    },
+    "radius": 0.15,
+    "rate": 14,
+    "release": 5,
+    "swap": 0.25,
+    "scopeFrom": 0.35,
+    "hideBody": 0.42,
+    "range": 400,
+    "nearest": 0.8,
+    "deathPitch": -0.55,
+    "deathBack": 1,
+    "deathHeight": 0.7
+  }
+}

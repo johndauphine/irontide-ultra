@@ -1,0 +1,23 @@
+# Unreal Engine: everything here is rebuilt by the editor or the compiler.
+Binaries/
+Build/*
+!Build/*.ico
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.opensdf
+*.sdf
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Python
+__pycache__/
+*.pyc
+.venv/
