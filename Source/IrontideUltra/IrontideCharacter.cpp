@@ -19,10 +19,12 @@
 namespace
 {
 	constexpr float FieldOfView = 90;
-	/** Degrees of turn for one step of the mouse. */
-	constexpr float MouseDegrees = 0.07f;
-	/** Degrees per second with the stick pushed all the way. */
-	constexpr float StickDegrees = 190;
+	/** Degrees of turn for one step of the mouse at sensitivity 1, as in the browser game (0.0022 radians). */
+	constexpr float MouseDegrees = 0.126f;
+	/** Degrees per second with the stick pushed all the way, sideways and up. */
+	const FVector2D StickDegrees(206, 137);
+	/** Turn rate while aiming, before the zoom slows it further. */
+	constexpr float AimSensitivity = 0.75f;
 	constexpr float StickDeadZone = 0.12f;
 	/** Speed at which the eye follows a change between standing and crouching. */
 	constexpr float EyeSpeed = 12;
@@ -232,10 +234,15 @@ void AIrontideCharacter::Move(const FInputActionValue& Value)
 	AddMovementInput(Yaw.RotateVector(FVector(Stick.Y, Stick.X, 0)));
 }
 
-void AIrontideCharacter::Look(const FInputActionValue& Value)
+float AIrontideCharacter::AimSlowdown() const
 {
 	// Aiming magnifies the view, so the same hand movement must turn it less.
-	const FVector2D Turn = Value.Get<FVector2D>() * MouseDegrees * Camera->FieldOfView / FieldOfView;
+	return FMath::Lerp(1.f, AimSensitivity / FMath::Sqrt(Rifle->Stats().Zoom), Rifle->Aim());
+}
+
+void AIrontideCharacter::Look(const FInputActionValue& Value)
+{
+	const FVector2D Turn = Value.Get<FVector2D>() * MouseDegrees * MouseSensitivity * AimSlowdown();
 	if (IsAlive() && Controller)
 	{
 		Controller->SetControlRotation(Controller->GetControlRotation() + FRotator(Turn.Y, Turn.X, 0));
@@ -244,7 +251,7 @@ void AIrontideCharacter::Look(const FInputActionValue& Value)
 
 void AIrontideCharacter::LookStick(const FInputActionValue& Value)
 {
-	const FVector2D Turn = Value.Get<FVector2D>() * StickDegrees * GetWorld()->GetDeltaSeconds() * Camera->FieldOfView / FieldOfView;
+	const FVector2D Turn = Value.Get<FVector2D>() * StickDegrees * GetWorld()->GetDeltaSeconds() * AimSlowdown();
 	if (IsAlive() && Controller)
 	{
 		Controller->SetControlRotation(Controller->GetControlRotation() + FRotator(Turn.Y, Turn.X, 0));

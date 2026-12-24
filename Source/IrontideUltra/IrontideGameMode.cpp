@@ -24,7 +24,7 @@ namespace
 	constexpr float GoodSpawnDistance = 3200;
 	constexpr float RespawnSeconds = 3;
 	/** Soldiers that may shoot at once, and the distance in centimetres within which one more may. */
-	constexpr int32 MaxShooters = 2;
+	constexpr int32 MaxShooters = 3;
 	constexpr float CloseRange = 700;
 }
 

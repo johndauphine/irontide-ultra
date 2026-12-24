@@ -13,7 +13,7 @@ class URifleView;
 struct FInputActionValue;
 
 /** The operator that the player controls, in first person. */
-UCLASS()
+UCLASS(Config = Game)
 class AIrontideCharacter : public ACharacter
 {
 	GENERATED_BODY()
@@ -39,6 +39,12 @@ private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void LookStick(const FInputActionValue& Value);
+	/** Factor on the turn rate while the rifle is raised. */
+	float AimSlowdown() const;
+
+	/** Turn rate of the mouse, where 1 is the speed of the browser game. Set it in Config/DefaultGame.ini. */
+	UPROPERTY(Config)
+	float MouseSensitivity = 1;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UCameraComponent> Camera;
