@@ -50,6 +50,7 @@ class Level:
         self.info = json.loads((source / "public/assets/level/scene.json").read_text(encoding="utf-8"))
         self.batches = {}
         self.materials: dict[str, dict] = {}
+        self.bounds: dict[str, dict] = {}  # Filled by write_props.
         for batch in self.info["batches"]:
             name = batch["name"]
             streams = {k: np.fromfile(work / f"{name}.{k}", t).reshape(-1, n) for k, (t, n) in TYPES.items()}
@@ -130,6 +131,9 @@ class Level:
         for kind in self.info["kinds"]:
             parts = [p for batch, number in kind["lods"][0].items() for p in self.primitives(glb, batch, number)]
             glb.mesh(f"SM_{kind['name']}", parts)
+            # The sizes in the browser game's file belong to the models before they were simplified, so measure again.
+            corners = np.concatenate([p["attributes"]["POSITION"] for p in parts])
+            self.bounds[f"SM_{kind['name']}"] = {"min": corners.min(0).tolist(), "max": corners.max(0).tolist()}
         glb.write(path)
         self.note_materials(glb)
         LOG.info("Wrote %s with %d meshes and %d materials", path.name, len(glb.doc["meshes"]), len(glb.doc["materials"]))
@@ -153,8 +157,7 @@ class Level:
                 "rotation": [round(v, 6) for v in quaternion(yaw, pitch, roll)], "scale": scale, "tint": [r, g, b],
             })
         # The size of each mesh lets an importer check that it turned the axes the right way.
-        bounds = {f"SM_{k['name']}": {"min": k["min"], "max": k["max"]} for k in self.info["kinds"]}
-        path.write_text(json.dumps({"units": "metres, Y up", "bounds": bounds, "props": props}, indent=1) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(json.dumps({"units": "metres, Y up", "bounds": self.bounds, "props": props}, indent=1) + "\n", encoding="utf-8", newline="\n")
         LOG.info("Wrote %s with %d props", path.name, len(props))
 
 
